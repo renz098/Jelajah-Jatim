@@ -1,0 +1,17 @@
+{
+  "name": "Jelajah Jatim",
+  "short_name": "JelajahJatim",
+  "description": "Jelajahi destinasi Jawa Timur, beli properti, dan bangun resor terbaik!",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1B1E2E",
+  "theme_color": "#1B1E2E",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes steamRise {
+  0% { transform: translateY(0px) scale(0.9); opacity: 0; }
+  35% { opacity: 0.65; }
+  100% { transform: translateY(-28px) scale(1.25); opacity: 0; }
+}
+
+@keyframes lanternGlow {
+  0%, 100% { opacity: 0.75; }
+  50% { opacity: 1; }
+}
+
+.animate-float-slow {
+  animation: floatSlow 4.5s ease-in-out infinite;
+}
+
+.animate-steam {
+  animation: steamRise 3.2s ease-out infinite;
+}
+
+.animate-lantern {
+  animation: lanternGlow 2.8s ease-in-out infinite;
+}

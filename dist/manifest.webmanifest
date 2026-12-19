@@ -1,0 +1,17 @@
+{
+  "name": "Kedai Malam",
+  "short_name": "KedaiMalam",
+  "description": "Racik strategi, layani drama jam 2 pagi.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1B1E2E",
+  "theme_color": "#1B1E2E",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
