@@ -4,11 +4,15 @@ Game papan Monopoly 3D interaktif di web yang mengangkat tema destinasi wisata d
 
 ## Fitur Utama
 
-- **Papan 3D Interaktif (7×7 / 24 Petak)**: Dirender menggunakan Three.js dengan kontrol kamera `OrbitControls`, animasi dadu, bidak pemain, marker kepemilikan properti, dan objek 3D di setiap petak.
-- **Destinasi Wisata & Transportasi Jawa Timur**: Jelajahi dan miliki aset seperti Jembatan Suramadu, Kawah Ijen, Taman Baluran, Gunung Bromo, Tumpak Sewu, Coban Rondo, Alun-Alun Batu, Kampung Jodipan, Pantai Balekambang, Gunung Kelud, Candi Penataran, Pantai Klayar, Telaga Ngebel, serta Stasiun Gubeng, Bandara Juanda, dan Pelabuhan Ketapang.
+- **Papan 3D Interaktif (13×13 / 48 Petak)**: Perimeter papan memiliki 48 petak termasuk empat sudut. Three.js merender papan, bidak, dadu, kamera `OrbitControls`, dan marker kepemilikan.
+- **Foto Destinasi di Permukaan Petak**: Foto berlisensi ditampilkan pada petak properti dan transportasi; sumber dan kredit ada di `public/images/destinasi/KREDIT.md`. Pantai Boom masih memakai ilustrasi sementara.
 - **Sistem Properti & Upgrade**: Beli properti kosong dan tingkatkan levelnya secara bertahap dari **Tanah Kosong** → **Homestay** → **Villa** → **Resor** untuk menaikkan tarif sewa.
-- **Kartu Aksi & Kas Daerah**: Dilengkapi petak **Kesempatan**, **Dana Umum**, dan **Pajak Wisata** yang terkumpul ke Kas Daerah.
-- **Event Rintangan Lokal**: Hadapi kejadian tak terduga seperti **Macet Kena Sound Horeg**, **Parkir Liar**, dan **Pos Laskar Jaga Wilayah** (pilih bayar uang keamanan, negosiasi dengan dadu, atau kerja bakti).
+- **Transaksi Lokal**: Sebelum melempar, pemain dapat mengirim atau meminta uang, menukar aset dengan persetujuan pemain lain, serta menggadaikan dan menebus aset. Gadai memberikan 50% harga awal; biaya tebus adalah 110% nilai gadai. Aset yang digadai tidak menghasilkan sewa dan harus ditebus sebelum ditukar atau diambil alih.
+- **Ambil Alih Aset**: Setelah membayar sewa, pemain dapat membeli aset lawan seharga dua kali jumlah harga awal dan nilai bangunan, dibayar kepada pemilik. Bangunan ikut berpindah.
+- **Kamera Animasi**: Kamera mendekati dadu saat animasi lemparan dan mengikuti bidak saat bergerak, lalu kembali ke posisi semula. Pemain tetap dapat mengontrol kamera setelah animasi.
+- **Kartu Aksi & Kas Daerah**: Dilengkapi petak **Kesempatan**, **Musibah**, **Dana Umum**, dan **Pajak Wisata** yang terkumpul ke Kas Daerah. Kartu ditampilkan ketika pemain mendarat.
+- **Event Rintangan Lokal**: Di Sound Horeg dan Pos Ormas, pilih membayar atau mengambil risiko negosiasi. Negosiasi gagal membuat pemain melewatkan giliran berikutnya. Parkir Liar mengenakan denda tanpa memindahkan pemain ke MULAI.
+- **Timing Dadu**: Angka 6 hanya didapat saat indikator berada pada zona bintang yang sempit; zona lain menghasilkan angka 1–5.
 - **Mode Permainan 12 Ronde**: Bermain bersama 3 pemain (`Kamu`, `Raka`, `Sinta`) dengan modal awal `Rp1,5 jt` (`Rp1.500rb`) hingga batas 12 ronde atau tersisa satu pemain aktif.
 - **Dukungan PWA**: Dilengkapi `manifest.webmanifest` dan `sw.js` agar dapat dipasang di perangkat.
 
@@ -33,9 +37,9 @@ jelajah-jatim/
 │   │   ├── layout/        # TopBar
 │   │   └── ui/            # Button, Modal
 │   ├── data/
-│   │   └── mockGameState.js   # Data 24 petak, pemain awal, kartu Kesempatan & Dana Umum
+│   │   └── mockGameState.js   # Data 48 petak, pemain awal, kartu Kesempatan & Dana Umum
 │   ├── scene/
-│   │   └── buildBoardObjects.js # Builder objek 3D papan, bidak, dadu, & marker
+│   │   └── buildBoardObjects.js # Builder papan 3D dan ilustrasi datar aset di tekstur petak
 │   ├── App.jsx            # State utama permainan, aturan giliran, & transaksi
 │   ├── index.css
 │   └── main.jsx

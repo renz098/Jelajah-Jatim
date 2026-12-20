@@ -33,6 +33,10 @@ export function GameStage({
     pawnAnim: null,
     players,
     onAnimationDone,
+    camera: null,
+    controls: null,
+    cameraReturn: null,
+    cameraRestoring: false,
   });
 
   useEffect(() => {
@@ -53,14 +57,14 @@ export function GameStage({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#63B4D9");
-    scene.fog = new THREE.Fog("#8CCBE8", 28, 62);
+    scene.fog = new THREE.Fog("#8CCBE8", 65, 110);
     stateRef.current.scene = scene;
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
     const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 120);
-    camera.position.set(0, 17.5, 19.5);
+    camera.position.set(0, 33, 36);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -72,14 +76,25 @@ export function GameStage({
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
+    stateRef.current.camera = camera;
+    stateRef.current.controls = controls;
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
     controls.maxPolarAngle = Math.PI / 2.25;
     controls.minPolarAngle = Math.PI / 8;
     controls.minDistance = 12;
-    controls.maxDistance = 34;
-    controls.enablePan = false;
+    controls.maxDistance = 65;
+    controls.enablePan = true;
+    controls.screenSpacePanning = true;
+    controls.panSpeed = 1;
+    controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+    controls.mouseButtons.MIDDLE = THREE.MOUSE.DOLLY;
+    controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
+    controls.touches.ONE = THREE.TOUCH.ROTATE;
+    controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
     controls.target.set(0, 0.2, 0.4);
+    const cancelCameraReturn = () => { stateRef.current.cameraRestoring = false; stateRef.current.cameraReturn = null; };
+    controls.addEventListener("start", cancelCameraReturn);
 
     // Bright daylight lighting for crisp low-poly clarity
     const hemi = new THREE.HemisphereLight("#E8F7FF", "#5F9E50", 0.95);
@@ -138,14 +153,27 @@ export function GameStage({
       const now = performance.now();
       const elapsed = clock.getElapsedTime();
 
-      // Gentle camera auto-rotate on landing screen
-      if (stateRef.current.mode === "landing") {
-        controls.autoRotate = true;
-        controls.autoRotateSpeed = 0.65;
-        controls.target.set(-2.2, 0.2, 0);
-      } else {
-        controls.autoRotate = false;
-        controls.target.set(0, 0.2, 0.4);
+      controls.autoRotate = false;
+
+      boardGroup.userData.waves.forEach((wave) => {
+        const cycle = (elapsed * 0.24 + wave.userData.phase) % (Math.PI * 2);
+        wave.scale.setScalar(0.8 + 0.28 * (0.5 + 0.5 * Math.sin(cycle)));
+        wave.position.y = wave.userData.baseY + 0.025 * Math.sin(cycle);
+      });
+      boardGroup.userData.lavaDrops.forEach((drop) => {
+        const t = (elapsed * 0.5 + drop.userData.phase) % 1;
+        const spread = 0.65 * t;
+        drop.position.set(-0.8 + Math.cos(drop.userData.angle) * spread, TILE_HEIGHT + 4.1 + 3 * t * (1 - t), -7 + Math.sin(drop.userData.angle) * spread);
+        drop.scale.setScalar(0.55 + 0.45 * Math.sin(Math.PI * t));
+      });
+      if (boardGroup.userData.boat) {
+        const boat = boardGroup.userData.boat;
+        const angle = elapsed * 0.045;
+        const radius = 31.5;
+        boat.position.set(Math.cos(angle) * radius, -0.55 + Math.sin(elapsed * 1.2) * 0.08, Math.sin(angle) * radius);
+        boat.rotation.y = -angle - Math.PI / 2;
+        boat.rotation.x = Math.sin(elapsed * 0.8) * 0.035;
+        boat.rotation.z = Math.sin(elapsed * 0.9) * 0.025;
       }
 
       // Flying partner drone circling the island
@@ -155,8 +183,9 @@ export function GameStage({
         const rz = 9.4;
         const dx = Math.cos(angle) * rx;
         const dz = Math.sin(angle) * rz;
-        stateRef.current.drone.position.set(dx, 5.4 + Math.sin(elapsed * 1.4) * 0.35, dz);
+        stateRef.current.drone.position.set(dx, 8.5 + Math.sin(elapsed * 1.4) * 0.25, dz);
         stateRef.current.drone.rotation.y = -angle - Math.PI / 2;
+        stateRef.current.drone.userData.propeller.rotation.x = elapsed * 18;
       }
 
       // Dice roll animation
@@ -213,9 +242,32 @@ export function GameStage({
             if (pAnim.stepIndex >= pAnim.path.length - 1) {
               const finishPayload = pAnim.payload;
               stateRef.current.pawnAnim = null;
+              stateRef.current.cameraRestoring = true;
               stateRef.current.onAnimationDone?.(finishPayload);
             }
           }
+        }
+      }
+
+      // Focus on the dice first, then follow the pawn; restore the user's view.
+      const focusObject = stateRef.current.diceAnim ? stateRef.current.dice :
+        stateRef.current.pawnAnim ? stateRef.current.pawns.get(stateRef.current.pawnAnim.playerId) : null;
+      if (focusObject) {
+        controls.enabled = false;
+        const target = focusObject.position.clone();
+        target.y += stateRef.current.diceAnim ? 0.1 : 0.5;
+        const offset = stateRef.current.diceAnim ? new THREE.Vector3(0, 6, 8) : new THREE.Vector3(0, 7, 9);
+        camera.position.lerp(target.clone().add(offset), 0.13);
+        controls.target.lerp(target, 0.13);
+      } else if (stateRef.current.cameraRestoring && stateRef.current.cameraReturn) {
+        controls.enabled = true;
+        camera.position.lerp(stateRef.current.cameraReturn.position, 0.1);
+        controls.target.lerp(stateRef.current.cameraReturn.target, 0.1);
+        if (camera.position.distanceTo(stateRef.current.cameraReturn.position) < 0.05 && controls.target.distanceTo(stateRef.current.cameraReturn.target) < 0.05) {
+          camera.position.copy(stateRef.current.cameraReturn.position);
+          controls.target.copy(stateRef.current.cameraReturn.target);
+          stateRef.current.cameraRestoring = false;
+          stateRef.current.cameraReturn = null;
         }
       }
 
@@ -227,6 +279,7 @@ export function GameStage({
     return () => {
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
+      controls.removeEventListener("start", cancelCameraReturn);
       controls.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
@@ -281,7 +334,20 @@ export function GameStage({
 
   // Trigger roll + hop sequence
   useEffect(() => {
-    if (!pendingMove || !stateRef.current.dice) return;
+    if (!pendingMove) {
+      if (stateRef.current.diceAnim || stateRef.current.pawnAnim) {
+        stateRef.current.diceAnim = null;
+        stateRef.current.pawnAnim = null;
+        stateRef.current.cameraRestoring = Boolean(stateRef.current.cameraReturn);
+      }
+      return;
+    }
+    if (!stateRef.current.dice) return;
+
+    if (!stateRef.current.cameraReturn && stateRef.current.camera && stateRef.current.controls) {
+      stateRef.current.cameraReturn = { position: stateRef.current.camera.position.clone(), target: stateRef.current.controls.target.clone() };
+    }
+    stateRef.current.cameraRestoring = false;
 
     const { playerId, fromPos, dice: value } = pendingMove;
     const path = [fromPos];

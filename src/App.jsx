@@ -1,16 +1,20 @@
-import { useState } from "react";
-import { Volume2, VolumeX, RotateCcw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Volume2, VolumeX, RotateCcw, Gift, CloudRain, Landmark } from "lucide-react";
 import { GameStage } from "./components/game/GameStage";
 import { PlayerQueue } from "./components/game/PlayerQueue";
 import { PhaseDock } from "./components/game/PhaseDock";
+import { TransactionModal } from "./components/game/TransactionModal";
 import { Modal } from "./components/ui/Modal";
 import { EventBadge } from "./components/game/EventBadge";
+import { assetValue as assetValueOf, mortgageValue, redemptionCost, setMortgage, swapProperties, takeover, takeoverPrice, transfer } from "./game/economy";
+import destinationPhotos from "./data/destinationPhotos.json";
 import {
   BOARD_TILES,
   DANA_UMUM_CARDS,
   GROUP_COLORS,
   INITIAL_PLAYERS,
   KESEMPATAN_CARDS,
+  MUSIBAH_CARDS,
   ORMAS_TOLL,
   PARKIR_LIAR_FINE,
   SOUND_HOREG_FINE,
@@ -26,6 +30,9 @@ export default function App() {
   const [screen, setScreen] = useState("landing");
   const [soundOn, setSoundOn] = useState(true);
   const [modal, setModal] = useState(null);
+  const [drawnCard, setDrawnCard] = useState(null);
+  const [transaction, setTransaction] = useState(null);
+  const [transactionError, setTransactionError] = useState("");
 
   const [players, setPlayers] = useState(INITIAL_PLAYERS);
   const [tileOwners, setTileOwners] = useState({}); // { [tileId]: { ownerId, level } }
@@ -49,6 +56,9 @@ export default function App() {
   };
 
   const resetGame = () => {
+    setDrawnCard(null);
+    setTransaction(null);
+    setModal(null);
     setPlayers(INITIAL_PLAYERS.map((p) => ({ ...p })));
     setTileOwners({});
     setTreasuryPool(0);
@@ -62,19 +72,45 @@ export default function App() {
   };
 
   const advanceTurn = (updatedPlayers, currentIdx) => {
-    const alive = updatedPlayers.filter((p) => !p.bankrupt);
+    const bankruptIds = new Set(updatedPlayers.filter((p) => p.bankrupt).map((p) => p.id));
+    if (bankruptIds.size) {
+      setTileOwners((previous) => Object.fromEntries(Object.entries(previous).filter(([, info]) => !bankruptIds.has(info.ownerId))));
+    }
+    let nextPlayers = updatedPlayers;
+    const alive = nextPlayers.filter((p) => !p.bankrupt);
     if (alive.length <= 1) {
       setFinished(true);
       setModal("scores");
       return;
     }
 
-    let nextIdx = (currentIdx + 1) % updatedPlayers.length;
+    let nextIdx = (currentIdx + 1) % nextPlayers.length;
     let wrapped = nextIdx <= currentIdx;
-    while (updatedPlayers[nextIdx].bankrupt) {
-      nextIdx = (nextIdx + 1) % updatedPlayers.length;
-      if (nextIdx <= currentIdx) wrapped = true;
+    while (nextPlayers[nextIdx].bankrupt) {
+      const previousIdx = nextIdx;
+      nextIdx = (nextIdx + 1) % nextPlayers.length;
+      if (nextIdx <= previousIdx) wrapped = true;
     }
+
+    // A failed encounter costs the player's next turn, then clears the penalty.
+    while (nextPlayers[nextIdx].skipTurns > 0) {
+      const skippedPlayer = nextPlayers[nextIdx];
+      nextPlayers = nextPlayers.map((p, i) =>
+        i === nextIdx ? { ...p, skipTurns: p.skipTurns - 1 } : p
+      );
+      pushLog(`${skippedPlayer.name} Melewatkan giliran`, "Masih menjalani hukuman dari kejadian sebelumnya.");
+
+      const previousIdx = nextIdx;
+      nextIdx = (nextIdx + 1) % nextPlayers.length;
+      if (nextIdx <= previousIdx) wrapped = true;
+      while (nextPlayers[nextIdx].bankrupt) {
+        const bankruptIdx = nextIdx;
+        nextIdx = (nextIdx + 1) % nextPlayers.length;
+        if (nextIdx <= bankruptIdx) wrapped = true;
+      }
+    }
+
+    if (nextPlayers !== updatedPlayers) setPlayers(nextPlayers);
 
     if (wrapped) {
       if (round >= MAX_ROUNDS) {
@@ -115,61 +151,49 @@ export default function App() {
     return nextPlayers;
   };
 
-  const completeOrmasAction = (action, outcome, basePlayers = players) => {
-    const player = basePlayers[action.playerIndex];
-    let nextPlayers = basePlayers;
-    let logTitle;
-    let logNote;
-    let kind = "ormas";
+  const handleEncounterDecision = (choice) => {
+    if (pendingAction?.type !== "encounter") return;
+    const { tile, playerIndex } = pendingAction;
+    const player = players[playerIndex];
+    const isSoundHoreg = tile.trapKind === "soundHoreg";
+    const toll = rupiahToRb(isSoundHoreg ? SOUND_HOREG_FINE : ORMAS_TOLL);
 
-    if (outcome === "pay") {
-      const toll = rupiahToRb(ORMAS_TOLL);
-      nextPlayers = basePlayers.map((p, i) =>
-        i === action.playerIndex ? { ...p, cash: p.cash - toll } : p
+    if (choice === "pay") {
+      if (player.cash < toll) return;
+      const nextPlayers = players.map((p, i) =>
+        i === playerIndex ? { ...p, cash: p.cash - toll } : p
       );
       setTreasuryPool((pool) => pool + toll);
-      logTitle = `${player.name} Bayar uang keamanan`;
-      logNote = `Lewat dengan ${formatRupiahRb(toll)} masuk ke Kas Daerah.`;
-    } else if (outcome === "negotiate") {
-      const roll = Math.floor(Math.random() * 6) + 1;
-      if (roll >= 4) {
-        logTitle = `${player.name} Negosiasi berhasil`;
-        logNote = `Dadu ${roll}: lolos gratis, wes lancar!`;
-      } else {
-        nextPlayers = basePlayers.map((p, i) =>
-          i === action.playerIndex ? { ...p, skipTurns: 1 } : p
-        );
-        logTitle = `${player.name} Kerja bakti`;
-        logNote = `Dadu ${roll}: bersih-bersih pos, lalu lewat 1 giliran.`;
-      }
-    } else {
-      nextPlayers = basePlayers.map((p, i) =>
-        i === action.playerIndex ? { ...p, skipTurns: 1 } : p
+      setPlayers(nextPlayers);
+      pushLog(
+        `${player.name} Membayar di ${tile.name}`,
+        `${formatRupiahRb(toll)} masuk ke Kas Daerah.`,
+        tile.trapKind
       );
-      logTitle = `${player.name} Kerja bakti`;
-      logNote = "Uang belum cukup; beres-beres pos, lalu lewat 1 giliran.";
+      setPendingAction(null);
+      advanceTurn(nextPlayers, playerIndex);
+      return;
     }
 
+    const roll = Math.floor(Math.random() * 6) + 1;
+    const passed = roll >= 4;
+    const nextPlayers = players.map((p, i) =>
+      i === playerIndex && !passed ? { ...p, skipTurns: p.skipTurns + 1 } : p
+    );
     setPlayers(nextPlayers);
+    pushLog(
+      passed ? `${player.name} Lolos dari ${tile.name}` : `${player.name} Tertahan di ${tile.name}`,
+      passed
+        ? `Hasil dadu ${roll}: negosiasi berhasil, lanjut tanpa membayar.`
+        : `Hasil dadu ${roll}: gagal negosiasi dan melewatkan giliran berikutnya.`,
+      tile.trapKind
+    );
     setPendingAction(null);
-    pushLog(logTitle, logNote, kind);
-    if (action.remainingSteps > 0) {
-      setPendingMove({
-        id: Date.now(),
-        playerId: player.id,
-        playerIndex: action.playerIndex,
-        fromPos: 18,
-        dice: action.remainingSteps,
-        isPerfect: false,
-        startPaid: action.startPaid,
-      });
-    } else {
-      advanceTurn(nextPlayers, action.playerIndex);
-    }
+    advanceTurn(nextPlayers, playerIndex);
   };
 
   const handleRollComplete = ({ dice, isPerfect }) => {
-    if (pendingMove || pendingAction || finished || activePlayer.skipTurns > 0) return;
+    if (pendingMove || pendingAction || drawnCard || modal || transaction || finished || activePlayer.skipTurns > 0) return;
     setPendingMove({
       id: Date.now(),
       playerId: activePlayer.id,
@@ -240,7 +264,7 @@ export default function App() {
     }
 
     if (tile.type === "tax") {
-      setTreasuryPool((t) => t + tile.rent);
+      setTreasuryPool((t) => t + Math.min(updatedPlayers[pIdx].cash, tile.rent));
       const afterTax = updatedPlayers.map((p, i) => {
         if (i !== pIdx) return p;
         const c = p.cash - tile.rent;
@@ -252,11 +276,12 @@ export default function App() {
       return;
     }
 
-    if (tile.type === "chance" || tile.type === "chest") {
-      const deck = tile.type === "chance" ? KESEMPATAN_CARDS : DANA_UMUM_CARDS;
+    if (tile.type === "chance" || tile.type === "chest" || tile.type === "misfortune") {
+      const deck = tile.type === "chance" ? KESEMPATAN_CARDS : tile.type === "misfortune" ? MUSIBAH_CARDS : DANA_UMUM_CARDS;
       const card = deck[Math.floor(Math.random() * deck.length)];
+      setDrawnCard({ ...card, kind: tile.type === "chance" ? "Kesempatan" : tile.type === "misfortune" ? "Musibah" : "Dana Umum", player: current.name });
       if (card.toPool && card.delta < 0) {
-        setTreasuryPool((t) => t + Math.abs(card.delta));
+        setTreasuryPool((t) => t + Math.min(updatedPlayers[pIdx].cash, Math.abs(card.delta)));
       }
       const afterCard = updatedPlayers.map((p, i) => {
         if (i !== pIdx) return p;
@@ -265,10 +290,30 @@ export default function App() {
       });
       setPlayers(afterCard);
       pushLog(
-        `${tile.type === "chance" ? "Kesempatan" : "Dana Umum"}: ${card.title}`,
+        `${tile.type === "chance" ? "Kesempatan" : tile.type === "misfortune" ? "Musibah" : "Dana Umum"}: ${card.title}`,
         `${current.name} — ${card.note}`
       );
       advanceTurn(afterCard, pIdx);
+      return;
+    }
+
+    if (tile.type === "trap") {
+      if (tile.trapKind === "parkingLiar") {
+        const fine = rupiahToRb(PARKIR_LIAR_FINE);
+        setTreasuryPool((pool) => pool + Math.min(updatedPlayers[pIdx].cash, fine));
+        const afterFine = applyCashDelta(
+          pIdx,
+          -fine,
+          `${current.name} Bayar Parkir Liar`,
+          `Membayar denda ${formatRupiahRb(fine)} ke Kas Daerah.`,
+          updatedPlayers,
+          "parkingLiar"
+        );
+        advanceTurn(afterFine, pIdx);
+      } else {
+        setPlayers(updatedPlayers);
+        setPendingAction({ type: "encounter", tile, playerIndex: pIdx });
+      }
       return;
     }
 
@@ -280,6 +325,13 @@ export default function App() {
       if (!ownership) {
         setPlayers(updatedPlayers);
         setPendingAction({ type: "buy", tile, playerIndex: pIdx });
+        return;
+      }
+
+      if (ownership.mortgaged) {
+        setPlayers(updatedPlayers);
+        pushLog(`${current.name} di ${tile.name}`, "Aset sedang digadai; sewa dan upgrade tidak berlaku.");
+        advanceTurn(updatedPlayers, pIdx);
         return;
       }
 
@@ -309,6 +361,7 @@ export default function App() {
         const transportCount = Object.entries(tileOwners).filter(
           ([tid, info]) =>
             info.ownerId === ownership.ownerId &&
+            !info.mortgaged &&
             BOARD_TILES[Number(tid)]?.type === "transport"
         ).length;
         rentAmount = tile.rent * Math.max(1, transportCount);
@@ -331,7 +384,11 @@ export default function App() {
         `${current.name} Bayar Sewa di ${tile.name}`,
         `Bayar ${formatRupiahRb(paidAmount)} ke ${updatedPlayers[ownerIdx].name}.`
       );
-      advanceTurn(afterRent, pIdx);
+      if (afterRent[pIdx].bankrupt || afterRent[ownerIdx]?.bankrupt) {
+        advanceTurn(afterRent, pIdx);
+      } else {
+        setPendingAction({ type: "takeover", tile, playerIndex: pIdx });
+      }
     }
   };
 
@@ -390,6 +447,66 @@ export default function App() {
     }
   };
 
+  const handleTakeoverDecision = (buy) => {
+    if (pendingAction?.type !== "takeover") return;
+    const { tile, playerIndex } = pendingAction;
+    const buyer = players[playerIndex];
+    if (buy) {
+      const ownerName = players.find((p) => p.id === tileOwners[tile.id]?.ownerId)?.name;
+      const result = takeover(players, tileOwners, tile, buyer.id);
+      if (!result) return;
+      setPlayers(result.players);
+      setTileOwners(result.owners);
+      pushLog(`${buyer.name} Mengambil Alih ${tile.name}`, `${formatRupiahRb(result.cost)} dibayar kepada ${ownerName}; bangunan ikut berpindah.`);
+      setPendingAction(null);
+      advanceTurn(result.players, playerIndex);
+    } else {
+      setPendingAction(null);
+      advanceTurn(players, playerIndex);
+    }
+  };
+
+  const openTransaction = (type) => {
+    if (finished || pendingMove || pendingAction || drawnCard || modal || transaction || activePlayer.inJail) return;
+    setTransactionError("");
+    setTransaction(type);
+  };
+
+  const submitTransaction = ({ other, amount, direction, myTile, theirTile }) => {
+    if (!transaction || finished || pendingMove || pendingAction || drawnCard || activePlayer.bankrupt) return;
+    let result;
+    let message = "";
+    if (transaction === "transfer") {
+      const from = direction === "request" ? other : activePlayer.id;
+      const to = direction === "request" ? activePlayer.id : other;
+      const nextPlayers = transfer(players, from, to, amount);
+      if (nextPlayers) {
+        result = { players: nextPlayers, owners: tileOwners };
+        message = `${players.find((p) => p.id === from).name} mengirim ${formatRupiahRb(amount)} kepada ${players.find((p) => p.id === to).name}.`;
+      }
+    } else if (transaction === "swap") {
+      const otherPlayer = players.find((p) => p.id === other && !p.bankrupt);
+      const nextOwners = otherPlayer && myTile !== "" && theirTile !== "" && swapProperties(tileOwners, myTile, theirTile, activePlayer.id, other);
+      if (nextOwners) {
+        result = { players, owners: nextOwners };
+        message = `${activePlayer.name} dan ${otherPlayer.name} menukar ${BOARD_TILES[Number(myTile)].name} dan ${BOARD_TILES[Number(theirTile)].name}.`;
+      }
+    } else if ((transaction === "mortgage" || transaction === "redeem") && myTile !== "") {
+      const tile = BOARD_TILES[Number(myTile)];
+      if (tile) result = setMortgage(players, tileOwners, tile, activePlayer.id, transaction === "redeem");
+      if (result) message = transaction === "redeem" ? `${activePlayer.name} menebus ${tile.name} seharga ${formatRupiahRb(redemptionCost(tile))}.` : `${activePlayer.name} menggadaikan ${tile.name} dan menerima ${formatRupiahRb(mortgageValue(tile))}.`;
+    }
+    if (!result) {
+      setTransactionError("Transaksi tidak dapat dilakukan. Periksa pemain, aset, dan saldo.");
+      return;
+    }
+    setPlayers(result.players);
+    setTileOwners(result.owners);
+    pushLog("Transaksi Berhasil", message);
+    setTransaction(null);
+    setTransactionError("");
+  };
+
   // Jail Handlers
   const handlePayJailFine = () => {
     if (activePlayer.cash < 100) return;
@@ -423,7 +540,7 @@ export default function App() {
     Object.entries(tileOwners).forEach(([tid, info]) => {
       if (info.ownerId === player.id) {
         const t = BOARD_TILES[Number(tid)];
-        assetValue += t.price + (info.level || 0) * (t.upgradeCost || 0);
+        assetValue += assetValueOf(t, info) - (info.mortgaged ? mortgageValue(t) : 0);
       }
     });
     return player.cash + assetValue;
@@ -481,24 +598,14 @@ export default function App() {
                       {p.initials}
                     </span>
                   ))}
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-malam bg-malam text-[10px] font-bold text-krem">
-                    +24
-                  </span>
                 </div>
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold opacity-75">
                   <span className="h-2 w-2 rounded-full bg-tosca" />
-                  24 destinasi &amp; ikon Jatim
+                  48 petak mengelilingi Jatim
                 </span>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setModal("online-soon")}
-              className="w-full rounded-xl border-[3px] border-malam bg-madu py-3.5 text-sm font-extrabold uppercase tracking-wide shadow-[5px_5px_0_#1B1E2E] active:translate-y-0.5 active:shadow-[2px_2px_0_#1B1E2E] transition-all"
-            >
-              Main Online
-            </button>
             <button
               type="button"
               onClick={() => {
@@ -507,7 +614,7 @@ export default function App() {
               }}
               className="w-full rounded-xl border-[3px] border-malam bg-krem py-3.5 text-sm font-extrabold uppercase tracking-wide shadow-[5px_5px_0_#1B1E2E] active:translate-y-0.5 active:shadow-[2px_2px_0_#1B1E2E] transition-all"
             >
-              Main Local
+              Main Lokal
             </button>
 
             <div className="rounded-2xl border-[3px] border-malam bg-krem px-5 py-3.5 shadow-[5px_5px_0_#1B1E2E] space-y-2">
@@ -517,7 +624,8 @@ export default function App() {
                 <button type="button" onClick={() => setModal("community")}>Komunitas</button>
               </div>
               <p className="text-[11px] font-medium opacity-65 pt-1 border-t border-malam/15">
-                Edisi Wisata Jawa Timur • Aset 3D Prosedural Orisinal
+                Papan 3D dengan gambar destinasi di petak. {" "}
+                <a className="underline" href={`${import.meta.env.BASE_URL}images/destinasi/KREDIT.md`} target="_blank" rel="noreferrer">Kredit foto</a>
               </p>
             </div>
           </div>
@@ -574,19 +682,69 @@ export default function App() {
           <div className="pointer-events-auto">
             <PhaseDock
               player={activePlayer}
-              disabled={finished || Boolean(pendingMove) || Boolean(pendingAction)}
+              disabled={finished || Boolean(pendingMove) || Boolean(pendingAction) || Boolean(drawnCard) || Boolean(transaction) || Boolean(modal)}
               animating={Boolean(pendingMove)}
               inJailChoice={activePlayer.inJail && !finished}
               lastEvent={lastEvent}
               onRollComplete={handleRollComplete}
               onPayJailFine={handlePayJailFine}
               onWaitJail={handleWaitJail}
+              onOpenTransaction={openTransaction}
             />
           </div>
         </div>
       )}
 
+      {transaction && (
+        <TransactionModal key={transaction} type={transaction} activePlayer={activePlayer} players={players} owners={tileOwners} error={transactionError} onClose={() => { setTransaction(null); setTransactionError(""); }} onSubmit={submitTransaction} />
+      )}
+
+      {pendingAction?.type === "takeover" && (() => {
+        const tile = pendingAction.tile;
+        const ownership = tileOwners[tile.id];
+        if (!ownership) return null;
+        const buyer = players[pendingAction.playerIndex];
+        const seller = players.find((p) => p.id === ownership.ownerId);
+        const price = takeoverPrice(tile, ownership);
+        const photo = destinationPhotos[tile.name];
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+            <div className="w-full max-w-sm overflow-hidden rounded-2xl border-[3px] border-malam bg-krem shadow-[8px_8px_0_#1B1E2E]">
+              <div className="border-b-[3px] border-malam bg-tosca px-5 py-4">
+                <p className="text-xs font-bold uppercase">Sewa sudah dibayar • {tile.region}</p>
+                <h3 className="font-display text-2xl font-bold">Ambil alih {tile.name}?</h3>
+              </div>
+              {photo && <img src={`${import.meta.env.BASE_URL}images/destinasi/${photo.file}`} alt={tile.name} className="h-36 w-full object-cover" />}
+              <div className="space-y-3 p-5 text-sm">
+                <p>Milik <strong>{seller?.name}</strong> • {LEVEL_NAMES[ownership.level || 0]}</p>
+                <p>Bayar <strong>{formatRupiahRb(price)}</strong> kepada pemilik: dua kali nilai aset dan bangunannya. Bangunan ikut berpindah.</p>
+                <p>Kas {buyer.name}: {formatRupiahRb(buyer.cash)}</p>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => handleTakeoverDecision(false)} className="flex-1 rounded-xl border-2 border-malam bg-white px-3 py-2 font-bold">Tidak Usah</button>
+                  <button type="button" disabled={buyer.cash < price} onClick={() => handleTakeoverDecision(true)} className="flex-1 rounded-xl border-2 border-malam bg-madu px-3 py-2 font-bold disabled:opacity-40">Ambil Alih</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Property Buy Modal */}
+      {drawnCard && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/65 p-4" role="dialog" aria-modal="true" aria-label={`Kartu ${drawnCard.kind}`}>
+          <div className={`w-full max-w-xs rounded-3xl border-[3px] border-malam p-3 shadow-[8px_8px_0_#1B1E2E] ${drawnCard.kind === "Musibah" ? "bg-cabai" : "bg-tosca"}`}>
+            <p className="mb-2 rounded-xl border-2 border-malam bg-krem px-3 py-2 text-center text-xs font-bold">{drawnCard.player} mengambil kartu {drawnCard.kind}</p>
+            <div className="rounded-xl border-2 border-malam bg-krem p-4 text-center">
+              <h3 className="font-display text-xl font-extrabold">{drawnCard.title}</h3>
+              <div className="my-3 flex h-32 items-center justify-center rounded-xl border-2 border-malam bg-madu/30">
+                {drawnCard.kind === "Musibah" ? <CloudRain className="h-20 w-20 text-cabai" strokeWidth={1.5} /> : drawnCard.kind === "Kesempatan" ? <Gift className="h-20 w-20 text-tosca" strokeWidth={1.5} /> : <Landmark className="h-20 w-20 text-tosca" strokeWidth={1.5} />}
+              </div>
+              <p className="mb-4 text-sm font-semibold">{drawnCard.note}</p>
+              <button type="button" onClick={() => setDrawnCard(null)} className="w-full rounded-lg border-2 border-malam bg-madu px-4 py-2 font-extrabold text-malam">Lanjutkan</button>
+            </div>
+          </div>
+        </div>
+      )}
       {pendingAction?.type === "buy" && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
           <div className="w-full max-w-sm rounded-2xl border-[3px] border-malam bg-krem overflow-hidden shadow-[8px_8px_0_#1B1E2E]">
@@ -689,6 +847,48 @@ export default function App() {
         </div>
       )}
 
+      {pendingAction?.type === "encounter" && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm overflow-hidden rounded-2xl border-[3px] border-malam bg-krem shadow-[8px_8px_0_#1B1E2E]">
+            <div className="border-b-[3px] border-malam bg-cabai px-5 py-4 text-krem">
+              <p className="text-[11px] font-bold uppercase tracking-wider opacity-90">
+                {pendingAction.tile.region}
+              </p>
+              <h3 className="font-display text-2xl font-bold leading-tight">
+                {pendingAction.tile.name}
+              </h3>
+            </div>
+            <div className="space-y-4 p-5">
+              <p className="text-sm opacity-80">
+                Pilih bayar agar langsung lolos, atau negosiasi dengan dadu. Hasil 4–6 berhasil;
+                hasil 1–3 membuatmu melewatkan giliran berikutnya.
+              </p>
+              <div className="flex gap-2.5">
+                <button
+                  type="button"
+                  disabled={players[pendingAction.playerIndex].cash < rupiahToRb(
+                    pendingAction.tile.trapKind === "soundHoreg" ? SOUND_HOREG_FINE : ORMAS_TOLL
+                  )}
+                  onClick={() => handleEncounterDecision("pay")}
+                  className="flex-1 rounded-xl border-2 border-malam bg-madu py-2.5 text-sm font-extrabold shadow-[0_3px_0_#1B1E2E] active:translate-y-0.5 disabled:opacity-45"
+                >
+                  Bayar ({formatRupiahRb(rupiahToRb(
+                    pendingAction.tile.trapKind === "soundHoreg" ? SOUND_HOREG_FINE : ORMAS_TOLL
+                  ))})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleEncounterDecision("negotiate")}
+                  className="flex-1 rounded-xl border-2 border-malam bg-tosca py-2.5 text-sm font-extrabold shadow-[0_3px_0_#1B1E2E] active:translate-y-0.5"
+                >
+                  Negosiasi
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {modal === "assets" && (
         <Modal title="Daftar Aset Wisata" onClose={() => setModal(null)}>
           <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
@@ -711,7 +911,7 @@ export default function App() {
                             key={tid}
                             className="rounded-lg bg-krem/10 px-2 py-1 text-[11px] text-krem"
                           >
-                            {tile.name} ({LEVEL_NAMES[info.level || 0]})
+                            {tile.name} ({LEVEL_NAMES[info.level || 0]}{info.mortgaged ? ", digadai" : ""})
                           </span>
                         );
                       })}
@@ -731,6 +931,7 @@ export default function App() {
             <li>Melewati atau singgah di <strong>MULAI</strong> mendapat gaji +Rp200rb.</li>
             <li>Singgah di destinasi kosong untuk membelinya, atau upgrade hingga <strong>Resor</strong> saat mampir kembali.</li>
             <li>Pemilik total kekayaan tertinggi (Kas + Aset) setelah {MAX_ROUNDS} ronde menang!</li>
+            <li>Kamera: tarik dengan klik kiri untuk memutar, tarik dengan klik kanan untuk menggeser, dan gunakan roda mouse untuk zoom. Di layar sentuh gunakan satu jari untuk memutar atau dua jari untuk geser dan zoom.</li>
           </ol>
         </Modal>
       )}
@@ -789,14 +990,6 @@ export default function App() {
         </Modal>
       )}
 
-      {modal === "online-soon" && (
-        <Modal title="Mode Online" onClose={() => setModal(null)}>
-          <p>
-            Siapkan backend realtime (mis. WebSocket / PartyKit) untuk ruang
-            bermain online. Untuk saat ini silakan langsung coba <strong>Main Local</strong>.
-          </p>
-        </Modal>
-      )}
     </div>
   );
 }

@@ -11,6 +11,7 @@ export function PhaseDock({
   onRollComplete,
   onPayJailFine,
   onWaitJail,
+  onOpenTransaction,
 }) {
   const [holding, setHolding] = useState(false);
   const [meter, setMeter] = useState(0);
@@ -31,7 +32,7 @@ export function PhaseDock({
     if (!holding) return;
     const step = () => {
       setMeter((prev) => {
-        let next = prev + dirRef.current * 2.2;
+        let next = prev + dirRef.current * 3.6;
         if (next >= 100) {
           next = 100;
           dirRef.current = -1;
@@ -56,8 +57,8 @@ export function PhaseDock({
     if (!holdingRef.current) return;
     setHolding(false);
     const value = meterRef.current;
-    const isPerfect = value >= 62 && value <= 78;
-    const dice = isPerfect ? 6 : Math.max(1, Math.ceil((value / 100) * 6));
+    const isPerfect = value >= 69 && value <= 73;
+    const dice = isPerfect ? 6 : Math.max(1, Math.ceil((value / 100) * 5));
     onRollComplete({ dice, isPerfect });
     setMeter(0);
   };
@@ -104,17 +105,10 @@ export function PhaseDock({
       </div>
 
       {/* Middle: Short phase / last event message */}
-      <div className="hidden lg:block flex-1 border-x-2 border-malam/15 px-4 text-xs">
-        {lastEvent ? (
-          <>
-            <p className="font-bold text-cabai">{lastEvent.title}</p>
-            <p className="opacity-75 truncate">{lastEvent.note}</p>
-          </>
-        ) : (
-          <p className="opacity-75">
-            Tahan tombol atau tekan <strong>Spasi</strong>, lepas di area ★ untuk angka 6.
-          </p>
-        )}
+      <div className="grid w-full flex-1 grid-cols-2 gap-1.5 md:max-w-xs">
+        {[["transfer", "Kirim / Minta"], ["swap", "Tukar Tanah"], ["mortgage", "Gadai"], ["redeem", "Tebus Gadai"]].map(([type, label]) => (
+          <button key={type} type="button" disabled={disabled || inJailChoice || holding} onClick={() => onOpenTransaction(type)} className="rounded-lg border-2 border-malam bg-white px-2 py-1.5 text-xs font-bold disabled:opacity-40">{label}</button>
+        ))}
       </div>
 
       {/* Right: Jail action OR Timing Gauge + Roll Button */}
@@ -139,16 +133,18 @@ export function PhaseDock({
       ) : (
         <div className="flex w-full md:w-72 flex-col gap-2">
           <div className="relative h-5 w-full overflow-hidden rounded-lg border-2 border-malam bg-malam/10 flex">
-            <div className="h-full w-[38%] bg-cabai flex items-center justify-center text-[9px] font-bold text-krem">
-              LEMAH
+            {["bg-cabai", "bg-orange-400", "bg-madu", "bg-tosca", "bg-neon"].map((color, index) => (
+              <div
+                key={index}
+                className={`h-full flex-1 ${color} flex items-center justify-center text-[9px] font-extrabold text-malam`}
+              >
+                {index + 1}
+              </div>
+            ))}
+
+            <div className="absolute top-0 bottom-0 left-[69%] w-[4%] border-x-2 border-malam bg-white/75 flex items-center justify-center">
+              <Star className="h-3 w-3 fill-malam text-malam" />
             </div>
-            <div className="h-full w-[24%] bg-madu flex items-center justify-center text-[9px] font-bold text-malam">
-              BIASA
-            </div>
-            <div className="h-full w-[16%] bg-tosca flex items-center justify-center">
-              <Star className="h-3 w-3 text-malam fill-malam" />
-            </div>
-            <div className="h-full flex-1 bg-neon" />
 
             <div
               className="absolute top-0 bottom-0 w-1.5 bg-malam transition-none"
