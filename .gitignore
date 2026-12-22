@@ -1,0 +1,11 @@
+# Dependencies and build output (regenerate with `npm install` / `npm run build`)
+node_modules/
+dist/
+
+# Local env and editor files
+.env
+.env.*
+*.local
+.DS_Store
+.vscode/
+*.log
