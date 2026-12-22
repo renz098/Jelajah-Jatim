@@ -1,8 +1,8 @@
 export const INITIAL_PLAYERS = [
   {
     id: "p1",
-    name: "Kamu",
-    initials: "KM",
+    name: "Player 1",
+    initials: "P1",
     color: "#FF8A3D",
     cash: 1500, // dalam ribuan (Rp1.500rb = Rp1,5 jt)
     position: 0,
@@ -11,8 +11,8 @@ export const INITIAL_PLAYERS = [
   },
   {
     id: "p2",
-    name: "Raka",
-    initials: "RK",
+    name: "Player 2",
+    initials: "P2",
     color: "#2EC4B6",
     cash: 1500,
     position: 0,
@@ -21,8 +21,8 @@ export const INITIAL_PLAYERS = [
   },
   {
     id: "p3",
-    name: "Sinta",
-    initials: "ST",
+    name: "Player 3",
+    initials: "P3",
     color: "#F4C95D",
     cash: 1500,
     position: 0,
@@ -30,6 +30,17 @@ export const INITIAL_PLAYERS = [
     bankrupt: false,
   },
 ];
+
+export const MAX_NAME_LENGTH = 16;
+
+// Two-letter avatar text from a player name: "Player 1" -> "P1", "Budi Santoso" -> "BS", "Surya" -> "SU".
+export function getInitials(name) {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const letters = words.length >= 2
+    ? [Array.from(words[0])[0], Array.from(words[1])[0]]
+    : Array.from(words[0] || "?").slice(0, 2);
+  return letters.join("").toUpperCase();
+}
 
 export const GROUP_COLORS = {
   madura: "#D97736",     // Coklat/Oranye (Madura & Banyuwangi)

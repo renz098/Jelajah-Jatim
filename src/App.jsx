@@ -6,6 +6,7 @@ import { PhaseDock } from "./components/game/PhaseDock";
 import { TransactionModal } from "./components/game/TransactionModal";
 import { Modal } from "./components/ui/Modal";
 import { EventBadge } from "./components/game/EventBadge";
+import { PlayerSetupModal } from "./components/landing/PlayerSetupModal";
 import { assetValue as assetValueOf, mortgageValue, redemptionCost, setMortgage, swapProperties, takeover, takeoverPrice, transfer } from "./game/economy";
 import destinationPhotos from "./data/destinationPhotos.json";
 import { playSfx, setMuted } from "./audio/soundManager";
@@ -20,10 +21,21 @@ import {
   PARKIR_LIAR_FINE,
   SOUND_HOREG_FINE,
   formatRupiahRb,
+  getInitials,
   rupiahToRb,
 } from "./data/mockGameState";
 
 const MAX_ROUNDS = 12;
+const LATEST_RESULTS_KEY = "jelajah-jatim-hasil-terakhir";
+
+// Results of the most recently finished game, kept in localStorage for the "Peringkat" menu.
+function loadLatestResults() {
+  try {
+    return JSON.parse(localStorage.getItem(LATEST_RESULTS_KEY)) || null;
+  } catch {
+    return null;
+  }
+}
 const RENT_MULTIPLIERS = [1, 2, 3, 4.5];
 const LEVEL_NAMES = ["Tanah Kosong", "Homestay", "Villa", "Resor"];
 
@@ -42,6 +54,7 @@ export default function App() {
   const [round, setRound] = useState(1);
   const [history, setHistory] = useState([]);
   const [finished, setFinished] = useState(false);
+  const [latestResults, setLatestResults] = useState(loadLatestResults);
 
   const [pendingMove, setPendingMove] = useState(null);
   const [pendingAction, setPendingAction] = useState(null); // { type: "buy" | "upgrade", tile, playerIndex, level }
@@ -53,11 +66,12 @@ export default function App() {
     setHistory((prev) => [entry, ...prev].slice(0, 20));
   };
 
-  const resetGame = () => {
+  // Start a fresh game. Without names (the "Ulang" button) the current names are kept.
+  const resetGame = (names = players.map((p) => p.name)) => {
     setDrawnCard(null);
     setTransaction(null);
     setModal(null);
-    setPlayers(INITIAL_PLAYERS.map((p) => ({ ...p })));
+    setPlayers(INITIAL_PLAYERS.map((p, i) => ({ ...p, name: names[i], initials: getInitials(names[i]) })));
     setTileOwners({});
     setTreasuryPool(0);
     setActiveIndex(0);
@@ -76,8 +90,7 @@ export default function App() {
     let nextPlayers = updatedPlayers;
     const alive = nextPlayers.filter((p) => !p.bankrupt);
     if (alive.length <= 1) {
-      setFinished(true);
-      setModal("scores");
+      setFinished(true); // the results are saved and shown by the "finished" effect
       return;
     }
 
@@ -112,7 +125,6 @@ export default function App() {
     if (wrapped) {
       if (round >= MAX_ROUNDS) {
         setFinished(true);
-        setModal("scores");
         return;
       }
       setRound((r) => r + 1);
@@ -511,8 +523,6 @@ export default function App() {
     return player.cash + assetValue;
   };
 
-  const rankedPlayers = [...players].sort((a, b) => getNetWorth(b) - getNetWorth(a));
-
   // Keyboard shortcuts (ignored while typing in a form field):
   // H opens/closes the help guide, M mutes/unmutes all audio.
   useEffect(() => {
@@ -539,8 +549,21 @@ export default function App() {
     prevBankruptCount.current = bankruptCount;
   }, [bankruptCount]);
 
+  // When a game ends: save its final ranking as the "latest results" and show it.
+  // This runs after the render that set `finished`, so players and tileOwners are final.
   useEffect(() => {
-    if (finished) playSfx("success");
+    if (!finished) return;
+    playSfx("success");
+    const results = {
+      finishedAt: new Date().toISOString(),
+      rounds: round,
+      players: players
+        .map((p) => ({ id: p.id, name: p.name, color: p.color, netWorth: getNetWorth(p), bankrupt: p.bankrupt }))
+        .sort((a, b) => b.netWorth - a.netWorth),
+    };
+    setLatestResults(results);
+    localStorage.setItem(LATEST_RESULTS_KEY, JSON.stringify(results));
+    setModal("scores");
   }, [finished]);
 
   return (
@@ -602,10 +625,7 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => {
-                resetGame();
-                setScreen("game");
-              }}
+              onClick={() => setModal("setup")}
               className="w-full rounded-xl border-[3px] border-malam bg-krem py-3.5 text-sm font-extrabold uppercase tracking-wide shadow-[5px_5px_0_#1B1E2E] active:translate-y-0.5 active:shadow-[2px_2px_0_#1B1E2E] transition-all"
             >
               Main Lokal
@@ -615,7 +635,6 @@ export default function App() {
               <div className="flex items-center justify-between text-xs font-bold underline underline-offset-2">
                 <button type="button" onClick={() => setModal("rules")}>Cara Main</button>
                 <button type="button" onClick={() => setModal("scores")}>Peringkat</button>
-                <button type="button" onClick={() => setModal("community")}>Komunitas</button>
               </div>
               <p className="text-[11px] font-medium opacity-65 pt-1 border-t border-malam/15">
                 Papan 3D dengan gambar destinasi di petak. {" "}
@@ -674,7 +693,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={resetGame}
+                onClick={() => resetGame()}
                 className="inline-flex items-center gap-1 rounded-xl border-[2.5px] border-malam bg-krem px-3 py-2 text-xs font-extrabold uppercase shadow-[3px_3px_0_#1B1E2E] hover:bg-madu/40 transition-colors"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -682,7 +701,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setScreen("landing")}
+                onClick={() => (finished ? setScreen("landing") : setModal("quit"))}
                 className="rounded-xl border-[2.5px] border-malam bg-krem px-3.5 py-2 text-xs font-extrabold uppercase shadow-[3px_3px_0_#1B1E2E] hover:bg-cabai hover:text-krem transition-colors"
               >
                 Menu
@@ -995,24 +1014,32 @@ export default function App() {
 
       {modal === "scores" && (
         <Modal
-          title={finished ? "Pemenang Jelajah Jatim!" : "Peringkat Kekayaan"}
+          title={finished && screen === "game" ? "Pemenang Jelajah Jatim!" : "Peringkat Terakhir"}
           onClose={() => setModal(null)}
         >
-          <div className="space-y-2">
-            {rankedPlayers.map((p, idx) => (
-              <div
-                key={p.id}
-                className="flex items-center justify-between rounded-xl border border-krem/10 bg-malam/60 px-3 py-2.5"
-              >
-                <span className="font-semibold text-krem">
-                  #{idx + 1} {p.name} {p.bankrupt ? "(Bangkrut)" : ""}
-                </span>
-                <span className="text-tosca font-semibold">
-                  {formatRupiahRb(getNetWorth(p))}
-                </span>
-              </div>
-            ))}
-          </div>
+          {!latestResults ? (
+            <p className="text-krem/55">Belum ada hasil permainan. Selesaikan satu permainan untuk melihat peringkat.</p>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-xs text-krem/60">
+                Permainan terakhir • {new Date(latestResults.finishedAt).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })} • {latestResults.rounds} ronde
+              </p>
+              {latestResults.players.map((p, idx) => (
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between rounded-xl border border-krem/10 bg-malam/60 px-3 py-2.5"
+                >
+                  <span className="flex items-center gap-2 font-semibold text-krem">
+                    <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: p.color }} aria-hidden="true" />
+                    #{idx + 1} {p.name} {p.bankrupt ? "(Bangkrut)" : ""}
+                  </span>
+                  <span className="text-tosca font-semibold">
+                    {formatRupiahRb(p.netWorth)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </Modal>
       )}
 
@@ -1039,13 +1066,47 @@ export default function App() {
         </Modal>
       )}
 
-      {modal === "community" && (
-        <Modal title="Komunitas Jelajah Jatim" onClose={() => setModal(null)}>
-          <p>
-            Arahkan ke kanal Discord atau grup komunitas Anda sendiri untuk
-            berbagi strategi dan jadwal mabar Monopoly Jawa Timur.
-          </p>
+      {/* Confirmation before leaving an unfinished game through the "Menu" button */}
+      {modal === "quit" && (
+        <Modal title="Keluar ke Menu?" onClose={() => setModal(null)}>
+          <div className="space-y-4">
+            <p>
+              Permainan yang sedang berjalan akan dihentikan dan progresnya hilang.
+              Hasilnya juga tidak masuk ke Peringkat.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setModal(null);
+                  setScreen("landing");
+                }}
+                className="flex-1 rounded-lg bg-cabai px-4 py-2 font-bold text-krem"
+              >
+                Ya, Keluar
+              </button>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setModal(null)}
+                className="flex-1 rounded-lg border border-krem/40 px-4 py-2"
+              >
+                Lanjut Main
+              </button>
+            </div>
+          </div>
         </Modal>
+      )}
+
+      {modal === "setup" && (
+        <PlayerSetupModal
+          defaultPlayers={INITIAL_PLAYERS}
+          onStart={(names) => {
+            resetGame(names);
+            setScreen("game");
+          }}
+          onClose={() => setModal(null)}
+        />
       )}
 
     </div>

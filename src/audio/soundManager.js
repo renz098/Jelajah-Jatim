@@ -10,7 +10,7 @@ import * as THREE from "three";
 
 const SFX_DIR = `${import.meta.env.BASE_URL}audio/sfx/`;
 const BGM_URL = `${import.meta.env.BASE_URL}audio/bgm/bgm_jelajahjatim.mp3`;
-const BGM_VOLUME = 0.5;
+const BGM_VOLUME = 1;
 
 // Every sound effect and its volume. The source files were recorded at very different
 // loudness, so each volume evens them out. Tune the numbers here if something is too loud.

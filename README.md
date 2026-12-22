@@ -15,7 +15,8 @@ Game papan Monopoly 3D interaktif di web yang mengangkat tema destinasi wisata d
 - **Timing Dadu**: Tahan tombol kocok atau **Spasi**. Angka 6 hanya didapat saat indikator berada pada zona bintang yang sempit; zona lain menghasilkan angka 1–5.
 - **Bantuan Dalam Game**: Tombol **Bantuan** atau tombol **H** membuka petunjuk lengkap: aturan petak, transaksi, dan kontrol kamera.
 - **Audio 3D**: Musik latar dan 11 efek suara lewat sistem audio Three.js (`AudioListener` di kamera). Suara dadu dan bidak memakai `PositionalAudio`, jadi terdengar dari posisinya di papan. Tombol audio atau tombol **M** untuk bisu; pilihan disimpan. Kredit ada di `public/audio/KREDIT.md`.
-- **Mode Permainan 12 Ronde**: Bermain bersama 3 pemain (`Kamu`, `Raka`, `Sinta`) dengan modal awal `Rp1,5 jt` (`Rp1.500rb`) hingga batas 12 ronde atau tersisa satu pemain aktif.
+- **Mode Permainan 12 Ronde**: Bermain bersama 3 pemain di satu layar. Sebelum mulai, setiap pemain dapat mengganti namanya (bawaan `Player 1`, `Player 2`, `Player 3`). Modal awal `Rp1,5 jt` (`Rp1.500rb`); permainan berlangsung hingga 12 ronde atau sampai tersisa satu pemain aktif.
+- **Peringkat Terakhir**: Menu **Peringkat** menampilkan hasil permainan terakhir yang selesai (disimpan di perangkat). Sebelum ada permainan yang selesai, peringkat masih kosong.
 - **Dukungan PWA**: Dilengkapi `manifest.webmanifest` dan `sw.js` agar dapat dipasang di perangkat.
 
 ## Teknologi yang Digunakan
