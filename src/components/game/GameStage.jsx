@@ -66,7 +66,7 @@ export function GameStage({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap; // PCF-filtered shadows (PCFSoftShadowMap was removed in three r187)
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
     container.appendChild(renderer.domElement);
@@ -142,12 +142,13 @@ export function GameStage({
     resizeObserver.observe(container);
 
     let rafId = null;
-    const clock = new THREE.Clock();
+    const timer = new THREE.Timer(); // replaces the deprecated THREE.Clock
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
       const now = performance.now();
-      const elapsed = clock.getElapsedTime();
+      timer.update();
+      const elapsed = timer.getElapsed();
 
       controls.autoRotate = false;
 
@@ -276,6 +277,7 @@ export function GameStage({
 
     return () => {
       cancelAnimationFrame(rafId);
+      timer.dispose();
       resizeObserver.disconnect();
       controls.removeEventListener("start", cancelCameraReturn);
       controls.dispose();
