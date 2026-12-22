@@ -482,33 +482,6 @@ export function createTileMiniature(assetKind) {
       g.add(sea, hull, cabin);
       break;
     }
-    case "jail": {
-      const booth = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.42, 0.36), matStone);
-      booth.position.set(-0.2, 0.21, 0);
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.06, 0.06), matRed);
-      bar.position.set(0.16, 0.24, 0.15);
-      bar.rotation.z = 0.25;
-      g.add(booth, bar);
-      break;
-    }
-    case "gotojail": {
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.44, 10), matOrange);
-      cone.position.y = 0.22;
-      const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.1, 10), matCream);
-      stripe.position.y = 0.22;
-      g.add(cone, stripe);
-      break;
-    }
-    case "parking": {
-      const car = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.18, 0.28), matTosca);
-      car.position.set(0, 0.1, 0.1);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.24), matCream);
-      roof.position.set(0, 0.24, 0.1);
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.45, 6), matDark);
-      pole.position.set(-0.3, 0.22, -0.2);
-      g.add(car, roof, pole);
-      break;
-    }
     case "chance": {
       const box = new THREE.Mesh(new RoundedBoxGeometry(0.36, 0.36, 0.36, 2, 0.05), matGold);
       box.position.y = 0.22;
@@ -616,9 +589,6 @@ function createTileTexture(tile) {
 
   const bg =
     tile.type === "start" ? "#F4C95D" :
-    tile.type === "gotojail" ? "#E63946" :
-    tile.type === "jail" ? "#CBD5E1" :
-    tile.type === "parking" ? "#2EC4B6" :
     tile.type === "chance" ? "#FDE68A" :
     tile.type === "chest" ? "#99F6E4" :
     tile.type === "misfortune" ? "#F5A5A0" :
@@ -861,89 +831,6 @@ function drawTileIllustration(ctx, kind) {
   }
 
   ctx.restore();
-}
-
-// ---------- Center Plaza Props ----------
-
-function createDiagonalBanner() {
-  const canvas = document.createElement("canvas");
-  canvas.width = 768;
-  canvas.height = 160;
-  const ctx = canvas.getContext("2d");
-
-  ctx.fillStyle = "#E63946";
-  ctx.fillRect(0, 0, 768, 160);
-  ctx.strokeStyle = "#1B1E2E";
-  ctx.lineWidth = 14;
-  ctx.strokeRect(7, 7, 754, 146);
-
-  ctx.fillStyle = "#F7F1E3";
-  ctx.font = "700 72px 'Space Grotesk', system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("JELAJAH JATIM", 384, 84);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-
-  const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(7.0, 0.14, 1.48),
-    [
-      new THREE.MeshStandardMaterial({ color: "#1B1E2E" }),
-      new THREE.MeshStandardMaterial({ color: "#1B1E2E" }),
-      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45 }),
-      new THREE.MeshStandardMaterial({ color: "#1B1E2E" }),
-      new THREE.MeshStandardMaterial({ color: "#1B1E2E" }),
-      new THREE.MeshStandardMaterial({ color: "#1B1E2E" }),
-    ]
-  );
-  mesh.position.set(0, TILE_HEIGHT + 0.08, 0);
-  mesh.rotation.y = Math.PI / 6;
-  mesh.scale.setScalar(1.7);
-  mesh.receiveShadow = true;
-  mesh.castShadow = true;
-  return mesh;
-}
-
-function createCardDeck(label, bgHex, accentHex, x, z, rotY) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 160;
-  const ctx = canvas.getContext("2d");
-
-  ctx.fillStyle = bgHex;
-  ctx.fillRect(0, 0, 256, 160);
-  ctx.strokeStyle = "#1B1E2E";
-  ctx.lineWidth = 12;
-  ctx.strokeRect(6, 6, 244, 148);
-
-  ctx.fillStyle = accentHex;
-  ctx.beginPath();
-  ctx.arc(46, 80, 22, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = "#1B1E2E";
-  ctx.font = "700 26px 'Space Grotesk', system-ui, sans-serif";
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.fillText(label, 80, 82);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-
-  const sideMat = new THREE.MeshStandardMaterial({ color: "#F7F1E3", roughness: 0.6 });
-  const topMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45 });
-
-  const deck = new THREE.Mesh(
-    new THREE.BoxGeometry(2.4, 0.46, 1.5),
-    [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]
-  );
-  deck.position.set(x, TILE_HEIGHT + 0.23, z);
-  deck.rotation.y = rotY;
-  deck.scale.setScalar(1.65);
-  deck.castShadow = true;
-  deck.receiveShadow = true;
-  return deck;
 }
 
 function createStylizedTree(x, z, scale = 1) {

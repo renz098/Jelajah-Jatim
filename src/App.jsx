@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Volume2, VolumeX, RotateCcw, Gift, CloudRain, Landmark } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Volume2, VolumeX, RotateCcw, Gift, CloudRain, Landmark, CircleHelp } from "lucide-react";
 import { GameStage } from "./components/game/GameStage";
 import { PlayerQueue } from "./components/game/PlayerQueue";
 import { PhaseDock } from "./components/game/PhaseDock";
@@ -8,6 +8,7 @@ import { Modal } from "./components/ui/Modal";
 import { EventBadge } from "./components/game/EventBadge";
 import { assetValue as assetValueOf, mortgageValue, redemptionCost, setMortgage, swapProperties, takeover, takeoverPrice, transfer } from "./game/economy";
 import destinationPhotos from "./data/destinationPhotos.json";
+import { playSfx, setMuted } from "./audio/soundManager";
 import {
   BOARD_TILES,
   DANA_UMUM_CARDS,
@@ -28,7 +29,7 @@ const LEVEL_NAMES = ["Tanah Kosong", "Homestay", "Villa", "Resor"];
 
 export default function App() {
   const [screen, setScreen] = useState("landing");
-  const [soundOn, setSoundOn] = useState(true);
+  const [soundOn, setSoundOn] = useState(() => localStorage.getItem("jelajah-jatim-audio") !== "off");
   const [modal, setModal] = useState(null);
   const [drawnCard, setDrawnCard] = useState(null);
   const [transaction, setTransaction] = useState(null);
@@ -39,10 +40,8 @@ export default function App() {
   const [treasuryPool, setTreasuryPool] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const [round, setRound] = useState(1);
-  const [lastEvent, setLastEvent] = useState(null);
   const [history, setHistory] = useState([]);
   const [finished, setFinished] = useState(false);
-  const [landingShake, setLandingShake] = useState(false);
 
   const [pendingMove, setPendingMove] = useState(null);
   const [pendingAction, setPendingAction] = useState(null); // { type: "buy" | "upgrade", tile, playerIndex, level }
@@ -51,7 +50,6 @@ export default function App() {
 
   const pushLog = (title, note, kind = null) => {
     const entry = { title, note, kind, time: `Ronde ${round}` };
-    setLastEvent(entry);
     setHistory((prev) => [entry, ...prev].slice(0, 20));
   };
 
@@ -64,7 +62,6 @@ export default function App() {
     setTreasuryPool(0);
     setActiveIndex(0);
     setRound(1);
-    setLastEvent(null);
     setHistory([]);
     setFinished(false);
     setPendingMove(null);
@@ -165,6 +162,7 @@ export default function App() {
       );
       setTreasuryPool((pool) => pool + toll);
       setPlayers(nextPlayers);
+      playSfx("pay");
       pushLog(
         `${player.name} Membayar di ${tile.name}`,
         `${formatRupiahRb(toll)} masuk ke Kas Daerah.`,
@@ -177,6 +175,7 @@ export default function App() {
 
     const roll = Math.floor(Math.random() * 6) + 1;
     const passed = roll >= 4;
+    playSfx(passed ? "success" : "fail");
     const nextPlayers = players.map((p, i) =>
       i === playerIndex && !passed ? { ...p, skipTurns: p.skipTurns + 1 } : p
     );
@@ -225,39 +224,22 @@ export default function App() {
 
     // Evaluate tile landing rules
     if (tile.type === "start") {
-      setPlayers(updatedPlayers);
-      pushLog(`${current.name} di MULAI`, "Dapat bonus gaji +Rp200rb!");
-      advanceTurn(updatedPlayers, pIdx);
-      return;
-    }
-
-    if (tile.type === "gotojail") {
+      // Landing exactly on MULAI pays out the whole Kas Daerah (taxes, fines, card payments).
+      // The +Rp200rb salary was already added above because the move passed the start.
+      const jackpot = treasuryPool;
       updatedPlayers = updatedPlayers.map((p, i) =>
-        i === pIdx ? { ...p, position: 6, inJail: true, jailTurns: 0 } : p
+        i === pIdx ? { ...p, cash: p.cash + jackpot } : p
       );
-      setPlayers(updatedPlayers);
-      pushLog(`${current.name} Kena Tilang!`, "Langsung masuk ke Pos Tilang!");
-      advanceTurn(updatedPlayers, pIdx);
-      return;
-    }
-
-    if (tile.type === "jail") {
-      setPlayers(updatedPlayers);
-      pushLog(`${current.name} Lewat Pos Tilang`, "Hanya melintas dengan aman.");
-      advanceTurn(updatedPlayers, pIdx);
-      return;
-    }
-
-    if (tile.type === "parking") {
-      const bonus = treasuryPool;
-      updatedPlayers = updatedPlayers.map((p, i) =>
-        i === pIdx ? { ...p, cash: p.cash + bonus } : p
-      );
-      setTreasuryPool(0);
+      if (jackpot > 0) {
+        setTreasuryPool(0);
+        playSfx("success");
+      }
       setPlayers(updatedPlayers);
       pushLog(
-        `${current.name} di Parkir Gratis`,
-        bonus > 0 ? `Klaim seluruh Kas Daerah +${formatRupiahRb(bonus)}!` : "Istirahat sejenak, Kas Daerah masih kosong."
+        `${current.name} Singgah di MULAI`,
+        jackpot > 0
+          ? `Gaji +Rp200rb dan klaim seluruh Kas Daerah +${formatRupiahRb(jackpot)}!`
+          : "Gaji +Rp200rb. Kas Daerah masih kosong."
       );
       advanceTurn(updatedPlayers, pIdx);
       return;
@@ -271,6 +253,7 @@ export default function App() {
         return c < 0 ? { ...p, cash: 0, bankrupt: true } : { ...p, cash: c };
       });
       setPlayers(afterTax);
+      playSfx("pay");
       pushLog(`${current.name} Bayar Pajak Wisata`, `-${formatRupiahRb(tile.rent)} masuk ke Kas Daerah.`);
       advanceTurn(afterTax, pIdx);
       return;
@@ -279,6 +262,7 @@ export default function App() {
     if (tile.type === "chance" || tile.type === "chest" || tile.type === "misfortune") {
       const deck = tile.type === "chance" ? KESEMPATAN_CARDS : tile.type === "misfortune" ? MUSIBAH_CARDS : DANA_UMUM_CARDS;
       const card = deck[Math.floor(Math.random() * deck.length)];
+      playSfx("card");
       setDrawnCard({ ...card, kind: tile.type === "chance" ? "Kesempatan" : tile.type === "misfortune" ? "Musibah" : "Dana Umum", player: current.name });
       if (card.toPool && card.delta < 0) {
         setTreasuryPool((t) => t + Math.min(updatedPlayers[pIdx].cash, Math.abs(card.delta)));
@@ -300,6 +284,7 @@ export default function App() {
     if (tile.type === "trap") {
       if (tile.trapKind === "parkingLiar") {
         const fine = rupiahToRb(PARKIR_LIAR_FINE);
+        playSfx("pay");
         setTreasuryPool((pool) => pool + Math.min(updatedPlayers[pIdx].cash, fine));
         const afterFine = applyCashDelta(
           pIdx,
@@ -380,6 +365,7 @@ export default function App() {
       });
 
       setPlayers(afterRent);
+      playSfx("pay");
       pushLog(
         `${current.name} Bayar Sewa di ${tile.name}`,
         `Bayar ${formatRupiahRb(paidAmount)} ke ${updatedPlayers[ownerIdx].name}.`
@@ -403,6 +389,7 @@ export default function App() {
         i === playerIndex ? { ...p, cash: p.cash - tile.price } : p
       );
       setPlayers(nextPlayers);
+      playSfx("buy");
       setTileOwners((prev) => ({
         ...prev,
         [tile.id]: { ownerId: buyer.id, level: 0 },
@@ -431,6 +418,7 @@ export default function App() {
         i === playerIndex ? { ...p, cash: p.cash - tile.upgradeCost } : p
       );
       setPlayers(nextPlayers);
+      playSfx("buy");
       setTileOwners((prev) => ({
         ...prev,
         [tile.id]: { ownerId: owner.id, level: nextLevel },
@@ -457,6 +445,7 @@ export default function App() {
       if (!result) return;
       setPlayers(result.players);
       setTileOwners(result.owners);
+      playSfx("buy");
       pushLog(`${buyer.name} Mengambil Alih ${tile.name}`, `${formatRupiahRb(result.cost)} dibayar kepada ${ownerName}; bangunan ikut berpindah.`);
       setPendingAction(null);
       advanceTurn(result.players, playerIndex);
@@ -467,7 +456,7 @@ export default function App() {
   };
 
   const openTransaction = (type) => {
-    if (finished || pendingMove || pendingAction || drawnCard || modal || transaction || activePlayer.inJail) return;
+    if (finished || pendingMove || pendingAction || drawnCard || modal || transaction) return;
     setTransactionError("");
     setTransaction(type);
   };
@@ -498,40 +487,16 @@ export default function App() {
     }
     if (!result) {
       setTransactionError("Transaksi tidak dapat dilakukan. Periksa pemain, aset, dan saldo.");
+      playSfx("fail");
       return;
     }
     setPlayers(result.players);
     setTileOwners(result.owners);
+    // Swap moves assets, redeeming costs money, sending/receiving/mortgaging moves cash in.
+    playSfx(transaction === "swap" ? "buy" : transaction === "redeem" ? "pay" : "gain");
     pushLog("Transaksi Berhasil", message);
     setTransaction(null);
     setTransactionError("");
-  };
-
-  // Jail Handlers
-  const handlePayJailFine = () => {
-    if (activePlayer.cash < 100) return;
-    setTreasuryPool((t) => t + 100);
-    const nextPlayers = players.map((p, i) =>
-      i === activeIndex ? { ...p, cash: p.cash - 100, inJail: false, jailTurns: 0 } : p
-    );
-    setPlayers(nextPlayers);
-    pushLog(`${activePlayer.name} Bayar Denda Tilang`, "Bebas dari Pos Tilang (-Rp100rb).");
-  };
-
-  const handleWaitJail = () => {
-    const turns = activePlayer.jailTurns + 1;
-    const released = turns >= 2;
-    const nextPlayers = players.map((p, i) =>
-      i === activeIndex
-        ? { ...p, inJail: !released, jailTurns: released ? 0 : turns }
-        : p
-    );
-    setPlayers(nextPlayers);
-    pushLog(
-      `${activePlayer.name} Menunggu di Pos Tilang`,
-      released ? "Masa tilang selesai, giliran depan bebas jalan!" : "Masih menunggu 1 giliran lagi."
-    );
-    advanceTurn(nextPlayers, activeIndex);
   };
 
   // Calculate total net worth (cash + owned properties + upgrades)
@@ -548,11 +513,40 @@ export default function App() {
 
   const rankedPlayers = [...players].sort((a, b) => getNetWorth(b) - getNetWorth(a));
 
+  // Keyboard shortcuts (ignored while typing in a form field):
+  // H opens/closes the help guide, M mutes/unmutes all audio.
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.repeat || ["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
+      if (e.code === "KeyH") setModal((current) => (current === "rules" ? null : current ?? "rules"));
+      if (e.code === "KeyM") setSoundOn((on) => !on);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // Apply the audio toggle and remember it for the next visit.
+  useEffect(() => {
+    setMuted(!soundOn);
+    localStorage.setItem("jelajah-jatim-audio", soundOn ? "on" : "off");
+  }, [soundOn]);
+
+  // Sad sound when a player goes bankrupt, happy sound when the game ends.
+  const bankruptCount = players.filter((p) => p.bankrupt).length;
+  const prevBankruptCount = useRef(0);
+  useEffect(() => {
+    if (bankruptCount > prevBankruptCount.current) playSfx("fail");
+    prevBankruptCount.current = bankruptCount;
+  }, [bankruptCount]);
+
+  useEffect(() => {
+    if (finished) playSfx("success");
+  }, [finished]);
+
   return (
     <div className="relative h-screen w-screen overflow-hidden select-none text-malam">
       {/* Full-bleed live 3D East Java Monopoly board */}
       <GameStage
-        mode={screen}
         players={players}
         tileOwners={tileOwners}
         pendingMove={pendingMove}
@@ -648,6 +642,24 @@ export default function App() {
             <div className="pointer-events-auto flex flex-wrap justify-end gap-2">
               <button
                 type="button"
+                onClick={() => setModal("rules")}
+                title="Petunjuk permainan (tombol H)"
+                className="inline-flex items-center gap-1 rounded-xl border-[2.5px] border-malam bg-madu px-3 py-2 text-xs font-extrabold uppercase shadow-[3px_3px_0_#1B1E2E] hover:bg-madu/70 transition-colors"
+              >
+                <CircleHelp className="h-3.5 w-3.5" />
+                Bantuan
+              </button>
+              <button
+                type="button"
+                onClick={() => setSoundOn((on) => !on)}
+                title={soundOn ? "Matikan audio (tombol M)" : "Nyalakan audio (tombol M)"}
+                aria-label={soundOn ? "Matikan audio" : "Nyalakan audio"}
+                className="inline-flex items-center rounded-xl border-[2.5px] border-malam bg-krem px-2.5 py-2 shadow-[3px_3px_0_#1B1E2E] hover:bg-madu/40 transition-colors"
+              >
+                {soundOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+              </button>
+              <button
+                type="button"
                 onClick={() => setModal("assets")}
                 className="rounded-xl border-[2.5px] border-malam bg-krem px-3.5 py-2 text-xs font-extrabold uppercase shadow-[3px_3px_0_#1B1E2E] hover:bg-madu/40 transition-colors"
               >
@@ -684,11 +696,7 @@ export default function App() {
               player={activePlayer}
               disabled={finished || Boolean(pendingMove) || Boolean(pendingAction) || Boolean(drawnCard) || Boolean(transaction) || Boolean(modal)}
               animating={Boolean(pendingMove)}
-              inJailChoice={activePlayer.inJail && !finished}
-              lastEvent={lastEvent}
               onRollComplete={handleRollComplete}
-              onPayJailFine={handlePayJailFine}
-              onWaitJail={handleWaitJail}
               onOpenTransaction={openTransaction}
             />
           </div>
@@ -740,7 +748,7 @@ export default function App() {
                 {drawnCard.kind === "Musibah" ? <CloudRain className="h-20 w-20 text-cabai" strokeWidth={1.5} /> : drawnCard.kind === "Kesempatan" ? <Gift className="h-20 w-20 text-tosca" strokeWidth={1.5} /> : <Landmark className="h-20 w-20 text-tosca" strokeWidth={1.5} />}
               </div>
               <p className="mb-4 text-sm font-semibold">{drawnCard.note}</p>
-              <button type="button" onClick={() => setDrawnCard(null)} className="w-full rounded-lg border-2 border-malam bg-madu px-4 py-2 font-extrabold text-malam">Lanjutkan</button>
+              <button type="button" data-sfx="none" onClick={() => { playSfx(drawnCard.delta >= 0 ? "gain" : "pay"); setDrawnCard(null); }} className="w-full rounded-lg border-2 border-malam bg-madu px-4 py-2 font-extrabold text-malam">Lanjutkan</button>
             </div>
           </div>
         </div>
@@ -926,13 +934,62 @@ export default function App() {
 
       {modal === "rules" && (
         <Modal title="Cara Main Jelajah Jatim" onClose={() => setModal(null)}>
-          <ol className="list-decimal list-inside space-y-2">
-            <li>Setiap pemain mulai dari <strong>MULAI (Surabaya)</strong> dengan modal Rp1,5 jt.</li>
-            <li>Melewati atau singgah di <strong>MULAI</strong> mendapat gaji +Rp200rb.</li>
-            <li>Singgah di destinasi kosong untuk membelinya, atau upgrade hingga <strong>Resor</strong> saat mampir kembali.</li>
-            <li>Pemilik total kekayaan tertinggi (Kas + Aset) setelah {MAX_ROUNDS} ronde menang!</li>
-            <li>Kamera: tarik dengan klik kiri untuk memutar, tarik dengan klik kanan untuk menggeser, dan gunakan roda mouse untuk zoom. Di layar sentuh gunakan satu jari untuk memutar atau dua jari untuk geser dan zoom.</li>
-          </ol>
+          <div className="max-h-[65vh] space-y-4 overflow-y-auto pr-1">
+            <section>
+              <h3 className="mb-1 font-bold text-madu">Tujuan</h3>
+              <p>
+                {INITIAL_PLAYERS.length} pemain bergantian di satu layar, masing-masing mulai dari <strong>MULAI (Surabaya)</strong> dengan
+                modal {formatRupiahRb(INITIAL_PLAYERS[0].cash)}. Setelah {MAX_ROUNDS} ronde, pemain dengan total kekayaan
+                (kas + nilai aset) tertinggi menang. Permainan juga berakhir jika hanya satu pemain yang belum bangkrut.
+              </p>
+            </section>
+
+            <section>
+              <h3 className="mb-1 font-bold text-madu">Melempar Dadu</h3>
+              <ul className="list-disc space-y-1 pl-5">
+                <li>Tahan tombol <strong>Tahan Untuk Kocok</strong> atau tombol <strong>Spasi</strong>. Indikator bergerak bolak-balik.</li>
+                <li>Lepas untuk melempar. Angka dadu mengikuti zona indikator: 1 sampai 5.</li>
+                <li>Lepas tepat di <strong>zona bintang</strong> yang sempit untuk mendapat angka <strong>6</strong>.</li>
+              </ul>
+            </section>
+
+            <section>
+              <h3 className="mb-1 font-bold text-madu">Petak Papan</h3>
+              <ul className="list-disc space-y-1 pl-5">
+                <li><strong>MULAI:</strong> lewat atau singgah dapat gaji +Rp200rb. Singgah tepat di MULAI juga mengklaim seluruh <strong>Kas Daerah</strong>.</li>
+                <li><strong>Destinasi & transportasi kosong:</strong> boleh dibeli.</li>
+                <li><strong>Destinasi milik sendiri:</strong> upgrade bertahap Tanah Kosong → Homestay → Villa → Resor. Sewa naik menjadi {RENT_MULTIPLIERS.map((m) => `${m}×`).join(", ")} sewa dasar.</li>
+                <li><strong>Transportasi:</strong> sewa dikali jumlah transportasi yang dimiliki pemiliknya.</li>
+                <li><strong>Aset milik lawan:</strong> bayar sewa. Setelah itu kamu boleh mengambil alihnya seharga 2× nilai aset dan bangunannya.</li>
+                <li><strong>Kesempatan / Dana Umum / Musibah:</strong> ambil kartu yang menambah atau mengurangi uang.</li>
+                <li><strong>Pajak Wisata:</strong> bayar Rp100rb ke Kas Daerah.</li>
+                <li><strong>Sound Horeg</strong> ({formatRupiahRb(rupiahToRb(SOUND_HOREG_FINE))}) dan <strong>Pos Jaga</strong> ({formatRupiahRb(rupiahToRb(ORMAS_TOLL))}): bayar, atau negosiasi dengan dadu. Hasil 4–6 lolos gratis; 1–3 melewatkan giliran berikutnya.</li>
+                <li><strong>Parkir Liar:</strong> denda {formatRupiahRb(rupiahToRb(PARKIR_LIAR_FINE))} ke Kas Daerah.</li>
+                <li>Jika uang habis saat membayar, pemain <strong>bangkrut</strong> dan semua asetnya kembali ke bank.</li>
+              </ul>
+            </section>
+
+            <section>
+              <h3 className="mb-1 font-bold text-madu">Transaksi (sebelum melempar)</h3>
+              <ul className="list-disc space-y-1 pl-5">
+                <li><strong>Kirim / Minta:</strong> kirim uang ke pemain lain, atau minta uang dengan persetujuannya.</li>
+                <li><strong>Tukar Tanah:</strong> tukar satu aset dengan aset pemain lain; bangunan ikut berpindah.</li>
+                <li><strong>Gadai:</strong> terima 50% harga awal. Aset yang digadai tidak menghasilkan sewa.</li>
+                <li><strong>Tebus Gadai:</strong> bayar 110% nilai gadai untuk mengaktifkan aset kembali.</li>
+              </ul>
+            </section>
+
+            <section>
+              <h3 className="mb-1 font-bold text-madu">Kamera & Kontrol</h3>
+              <ul className="list-disc space-y-1 pl-5">
+                <li><strong>Mouse:</strong> klik kiri + tarik untuk memutar, klik kanan + tarik untuk menggeser, roda mouse untuk zoom.</li>
+                <li><strong>Layar sentuh:</strong> satu jari untuk memutar, dua jari untuk geser dan zoom.</li>
+                <li>Saat dadu dan bidak bergerak, kamera mengikuti otomatis lalu kembali ke posisi semula.</li>
+                <li><strong>Keyboard:</strong> Spasi untuk melempar dadu, H untuk membuka/menutup bantuan ini, M untuk menyalakan/mematikan audio.</li>
+                <li><strong>Audio:</strong> suara dadu dan bidak terdengar dari posisinya di papan 3D: makin keras saat kamera mendekat.</li>
+              </ul>
+            </section>
+          </div>
         </Modal>
       )}
 
@@ -970,8 +1027,9 @@ export default function App() {
                   key={idx}
                   className="rounded-xl border border-krem/10 bg-malam/60 p-2.5 text-xs"
                 >
-                  <p className="font-semibold text-neon">
-                    {item.time} — {item.title}
+                  <p className="flex items-center gap-2 font-semibold text-neon">
+                    {item.kind && <EventBadge kind={item.kind} />}
+                    <span>{item.time} — {item.title}</span>
                   </p>
                   <p className="text-krem/70 mt-0.5">{item.note}</p>
                 </li>

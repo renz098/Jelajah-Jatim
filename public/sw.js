@@ -1,4 +1,4 @@
-const CACHE_NAME = "kedai-malam-v1";
+const CACHE_NAME = "jelajah-jatim-v1";
 const SHELL_ASSETS = ["/", "/index.html", "/manifest.webmanifest", "/icons/icon.svg"];
 
 self.addEventListener("install", (event) => {

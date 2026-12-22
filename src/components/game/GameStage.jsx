@@ -13,9 +13,9 @@ import {
   getTileCenterXZ,
   getTileWorldPosition,
 } from "../../scene/buildBoardObjects";
+import { playSfx, setAudioCamera } from "../../audio/soundManager";
 
 export function GameStage({
-  mode = "game",
   players,
   tileOwners = {},
   pendingMove,
@@ -23,7 +23,6 @@ export function GameStage({
 }) {
   const mountRef = useRef(null);
   const stateRef = useRef({
-    mode,
     scene: null,
     pawns: new Map(),
     ownerMarkers: new Map(),
@@ -38,10 +37,6 @@ export function GameStage({
     cameraReturn: null,
     cameraRestoring: false,
   });
-
-  useEffect(() => {
-    stateRef.current.mode = mode;
-  }, [mode]);
 
   useEffect(() => {
     stateRef.current.onAnimationDone = onAnimationDone;
@@ -65,6 +60,7 @@ export function GameStage({
 
     const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 120);
     camera.position.set(0, 33, 36);
+    setAudioCamera(camera); // the audio listener ("ears") moves with the camera
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -237,6 +233,8 @@ export function GameStage({
           pawn.position.y = TILE_HEIGHT + 0.02 + Math.sin(t * Math.PI) * 1.1;
 
           if (t >= 1) {
+            playSfx("step", pawn); // 3D sound at the pawn's position
+            if (toIdx === 0) playSfx("gain"); // passing MULAI pays the salary
             pAnim.stepIndex += 1;
             pAnim.stepStartTime = now;
             if (pAnim.stepIndex >= pAnim.path.length - 1) {
@@ -357,6 +355,7 @@ export function GameStage({
 
     const diceMesh = stateRef.current.dice;
     const target = getDiceTargetRotation(value);
+    playSfx("diceRoll", diceMesh); // 3D sound at the dice
 
     stateRef.current.diceAnim = {
       startTime: performance.now(),

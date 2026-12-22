@@ -42,11 +42,6 @@ export function PlayerQueue({ players, activeIndex, treasuryPool }) {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold leading-tight">
                   {player.name}
-                  {player.inJail && !player.bankrupt && (
-                    <span className="ml-1 text-[10px] font-extrabold text-cabai">
-                      (Tilang)
-                    </span>
-                  )}
                   {player.bankrupt && (
                     <span className="ml-1 text-[10px] font-extrabold text-cabai">
                       (Bangkrut)

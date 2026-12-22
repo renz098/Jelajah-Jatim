@@ -48,10 +48,10 @@ export function rupiahToRb(amount) {
   return amount / 1000;
 }
 
-// 24 petak mengelilingi papan 7x7 Monopoly Jawa Timur
+// 24 petak dasar (papan lama 7x7). Digabung dengan EXPANSION_TILES di bawah menjadi 48 petak (papan 13x13).
 const BASE_TILES = [
   // Sisi Bawah (0..6)
-  { id: 0, name: "MULAI", region: "Surabaya", type: "start", assetKind: "start", price: 0, rent: 0, desc: "Lewat atau singgah dapat gaji +Rp200rb" },
+  { id: 0, name: "MULAI", region: "Surabaya", type: "start", assetKind: "start", price: 0, rent: 0, desc: "Lewat atau singgah dapat gaji +Rp200rb; singgah tepat di MULAI juga mengklaim Kas Daerah" },
   { id: 1, name: "Jembatan Suramadu", region: "Madura", type: "property", group: "madura", assetKind: "bridge", price: 180, rent: 30, upgradeCost: 100 },
   { id: 2, name: "Dana Umum", region: "Kas Daerah", type: "chest", assetKind: "chest", price: 0, rent: 0, desc: "Ambil kartu Dana Umum" },
   { id: 3, name: "Kawah Ijen", region: "Banyuwangi", type: "property", group: "madura", assetKind: "volcano", price: 220, rent: 36, upgradeCost: 120 },
